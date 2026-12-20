@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Lale Buketi</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #000;
+      color: #fff;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      font-family: "Courier New", Courier, monospace;
+    }
+    pre {
+      font-size: clamp(7px, 1.8vw, 15px);
+      line-height: 1.05;
+      letter-spacing: 0.5px;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <pre id="screen"></pre>
+
+  <script>
+    const W = 84, H = 40;
+    const SCALE = 34.0;
+    const K2 = 6.5;
+    const CHARS = " .:-=+*#%@";
+    const screen = document.getElementById("screen");
+
+    const points = [];
+    const colors = [];
+
+    function addPoint(x, y, z, r, g, b) {
+      points.push([x, y, z]);
+      colors.push([r, g, b]);
+    }
+
+    // 1. Lale başları ve yeşil saplar
+    const tulipConfigs = [
+      [0.0,   1.25,  0.0,   0.0,   0.0,  [255, 105, 180]],
+      [-0.55, 1.05,  0.25,  0.25, -0.2,  [255,  65, 145]],
+      [0.55,  1.05,  0.25,  0.25,  0.2,  [255, 130, 195]],
+      [-0.45, 1.15, -0.35, -0.25, -0.2,  [240,  80, 160]],
+      [0.45,  1.15, -0.35, -0.25,  0.2,  [255, 115, 175]],
+    ];
+
+    for (const [cx, cy, cz, rxTilt, rzTilt, rgb] of tulipConfigs) {
+      const cosX = Math.cos(rxTilt), sinX = Math.sin(rxTilt);
+      const cosZ = Math.cos(rzTilt), sinZ = Math.sin(rzTilt);
+
+      for (let i = 0; i < 20; i++) {
+        const u = (i / 19) * Math.PI * 0.88;
+        const shade = 0.65 + 0.35 * Math.sin(u);
+        for (let j = 0; j < 32; j++) {
+          const v = (j / 32) * Math.PI * 2;
+          const petalWave = 1.0 + 0.12 * Math.sin(5 * v);
+          const r = (0.34 * Math.sin(u) + 0.08 * Math.sin(2 * u)) * petalWave;
+          const x = r * Math.cos(v);
+          const z = r * Math.sin(v);
+          const y = -0.45 * Math.cos(u);
+
+          const y1 = y * cosX - z * sinX;
+          const z1 = y * sinX + z * cosX;
+          const x2 = x * cosZ - y1 * sinZ;
+          const y2 = x * sinZ + y1 * cosZ;
+
+          addPoint(
+            x2 + cx, y2 + cy, z1 + cz,
+            Math.min(255, rgb[0] * shade),
+            Math.min(255, rgb[1] * shade),
+            Math.min(255, rgb[2] * shade)
+          );
+        }
+      }
+
+      // Saplar
+      for (let i = 0; i < 20; i++) {
+        const t = i / 19;
+        for (let j = 0; j < 8; j++) {
+          const th = (j / 8) * Math.PI * 2;
+          addPoint(
+            t * cx + 0.03 * Math.cos(th),
+            (1 - t) * -1.35 + t * (cy - 0.35),
+            t * cz + 0.03 * Math.sin(th),
+            50, 195, 85
+          );
+        }
+      }
+    }
+
+    // 2. Buket kâğıdı
+    for (let i = 0; i < 24; i++) {
+      const h = -1.05 + (i / 23) * 1.5;
+      const coneR = 0.22 + (h + 1.05) * 0.48;
+      for (let j = 0; j < 44; j++) {
+        const a = (j / 44) * Math.PI * 2;
+        const wave = 1.0 + 0.07 * Math.sin(6 * a) * ((h + 1.05) / 1.5);
+        addPoint(
+          coneR * wave * Math.cos(a),
+          h - 0.15,
+          coneR * wave * Math.sin(a),
+          225, 200, 210
+        );
+      }
+    }
+
+    // 3. Kurdele
+    for (let i = 0; i < 5; i++) {
+      const rh = -0.82 + (i / 4) * 0.14;
+      for (let j = 0; j < 36; j++) {
+        const ra = (j / 36) * Math.PI * 2;
+        addPoint(0.34 * Math.cos(ra), rh, 0.34 * Math.sin(ra), 230, 45, 95);
+      }
+    }
+
+    // Uçuşan yaprak parçacıkları
+    const petals = Array.from({ length: 20 }, () => ({
+      x: Math.random() * (W - 4) + 2,
+      y: Math.random() * H,
+      v: 0.2 + Math.random() * 0.35
+    }));
+
+    let angle = 0;
+    const tilt = 0.18;
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+
+    function render() {
+      const zbuf = new Float32Array(W * H);
+      const chbuf = new Array(W * H).fill(" ");
+      const colbuf = new Array(W * H).fill("");
+
+      const c = Math.cos(angle), s = Math.sin(angle);
+      let minOoz = Infinity, maxOoz = -Infinity;
+      const proj = [];
+
+      for (let i = 0; i < points.length; i++) {
+        const [px0, py0, pz0] = points[i];
+        const x = px0 * c + pz0 * s;
+        const z = -px0 * s + pz0 * c;
+        const yRot = py0 * ct - z * st;
+        const zRot = py0 * st + z * ct + K2;
+        const ooz = 1.0 / zRot;
+        const xp = Math.floor(W / 2 + SCALE * ooz * x * 1.9);
+        const yp = Math.floor(H / 2 - SCALE * ooz * yRot);
+
+        if (xp >= 0 && xp < W && yp >= 0 && yp < H) {
+          if (ooz < minOoz) minOoz = ooz;
+          if (ooz > maxOoz) maxOoz = ooz;
+          proj.push([xp, yp, ooz, i]);
+        }
+      }
+
+      const span = maxOoz - minOoz + 1e-6;
+      for (const [xp, yp, ooz, idx] of proj) {
+        const p = yp * W + xp;
+        if (ooz > zbuf[p]) {
+          zbuf[p] = ooz;
+          const nz = Math.min(1, Math.max(0.15, (ooz - minOoz) / span));
+          const ci = Math.floor(nz * (CHARS.length - 1));
+          const [r, g, b] = colors[idx];
+          chbuf[p] = CHARS[ci];
+          colbuf[p] = `rgb(${(r * nz) | 0},${(g * nz) | 0},${(b * nz) | 0})`;
+        }
+      }
+
+      // Uçuşan yaprakları ekle
+      petals.forEach((pt, i) => {
+        const px = Math.floor(pt.x + Math.sin(angle * 2 + i) * 1.5);
+        const py = Math.floor(pt.y);
+        if (px >= 0 && px < W && py >= 0 && py < H) {
+          const p = py * W + px;
+          if (zbuf[p] === 0) {
+            chbuf[p] = "*";
+            colbuf[p] = "rgb(255,150,200)";
+          }
+        }
+        pt.y += pt.v;
+        if (pt.y >= H) {
+          pt.y = 0;
+          pt.x = Math.random() * (W - 4) + 2;
+        }
+      });
+
+      let html = "";
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const p = y * W + x;
+          if (chbuf[p] === " ") {
+            html += " ";
+          } else {
+            html += `<span style="color:${colbuf[p]}">${chbuf[p]}</span>`;
+          }
+        }
+        html += "\n";
+      }
+
+      screen.innerHTML = html;
+      angle += 0.06;
+      requestAnimationFrame(render);
+    }
+
+    render();
+  </script>
+</body>
+</html>
